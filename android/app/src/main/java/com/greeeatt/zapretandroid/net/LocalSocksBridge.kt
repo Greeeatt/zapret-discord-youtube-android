@@ -167,52 +167,36 @@ class LocalSocksBridge(
 
     private fun relayTcp(left: Socket, right: Socket) {
         val done = CountDownLatch(2)
-        val closed = AtomicBoolean(false)
-        fun finish() {
-            if (closed.compareAndSet(false, true)) {
-                runCatching { left.close() }
-                runCatching { right.close() }
-            }
-        }
-        workers.execute {
+
+        fun pump(source: Socket, destination: Socket) {
             try {
-                left.getInputStream().use { src ->
-                    right.getOutputStream().use { dst ->
-                        val buffer = ByteArray(16 * 1024)
-                        while (true) {
-                            val count = src.read(buffer)
-                            if (count < 0) break
-                            dst.write(buffer, 0, count)
-                            dst.flush()
-                        }
-                    }
+                val input = source.getInputStream()
+                val output = destination.getOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                    output.flush()
                 }
+                // Preserve the reverse direction after a TCP half-close.
+                runCatching { destination.shutdownOutput() }
             } catch (_: Exception) {
+                runCatching { source.close() }
+                runCatching { destination.close() }
             } finally {
-                finish()
                 done.countDown()
             }
         }
-        workers.execute {
-            try {
-                right.getInputStream().use { src ->
-                    left.getOutputStream().use { dst ->
-                        val buffer = ByteArray(16 * 1024)
-                        while (true) {
-                            val count = src.read(buffer)
-                            if (count < 0) break
-                            dst.write(buffer, 0, count)
-                            dst.flush()
-                        }
-                    }
-                }
-            } catch (_: Exception) {
-            } finally {
-                finish()
-                done.countDown()
-            }
+
+        workers.execute { pump(left, right) }
+        workers.execute { pump(right, left) }
+        try {
+            done.await()
+        } finally {
+            runCatching { left.close() }
+            runCatching { right.close() }
         }
-        done.await()
     }
 
     private fun handleUdpAssociate(
