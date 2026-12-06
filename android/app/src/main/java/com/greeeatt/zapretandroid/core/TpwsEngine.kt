@@ -40,7 +40,7 @@ class TpwsEngine(private val context: Context) {
         }
         LogStore.append(
             context,
-            "tpws запущен: \${compiled.sourceFile}; TCP-профилей=\${compiled.compatibleProfiles}; " +
+            "tpws запущен: ${compiled.sourceFile}; TCP-профилей=\${compiled.compatibleProfiles}; " +
                 "перенесённых действий=\${compiled.translatedActions}; несовместимых типов=\${compiled.unsupportedActions.size}"
         )
     }
