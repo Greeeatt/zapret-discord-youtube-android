@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
 import android.os.IBinder
@@ -124,10 +123,14 @@ class ZapretVpnService : VpnService() {
             .addRoute("::", 0)
             .setBlocking(false)
 
+        // Hev mapped DNS creates synthetic A records that preserve the
+        // original hostnames when TCP flows are converted to SOCKS5 CONNECT.
+        // TPWS needs those names for hostlist-based strategy filtering.
+        builder.addDnsServer(InetAddress.getByName(MAP_DNS_ADDRESS))
+
         // Keep this application's UID outside its own VPN. Native Hev, tpws
         // and the SOCKS relay then open direct sockets and cannot loop into TUN.
         builder.addDisallowedApplication(packageName)
-        addActiveDnsServers(builder)
 
         val descriptor = builder.establish()
             ?: error("Android не выдал TUN descriptor. Проверьте согласие VPN и конфликт другого VPN.")
@@ -148,6 +151,13 @@ class ZapretVpnService : VpnService() {
               address: 127.0.0.1
               port: 1080
               udp: 'udp'
+
+            mapdns:
+              address: $MAP_DNS_ADDRESS
+              port: 53
+              network: 100.64.0.0
+              netmask: 255.192.0.0
+              cache-size: 10000
 
             misc:
               tcp-buffer-size: 65536
@@ -190,18 +200,6 @@ class ZapretVpnService : VpnService() {
             append("Неперенесённых типов действий: ${compiled.unsupportedActions.size}.")
         }
         return compiled to detail
-    }
-
-    private fun addActiveDnsServers(builder: Builder) {
-        val connectivity = getSystemService(ConnectivityManager::class.java)
-        val network = connectivity.activeNetwork
-        val servers = network?.let { connectivity.getLinkProperties(it)?.dnsServers }.orEmpty()
-        val usable = servers.filterNot { it.isAnyLocalAddress || it.isLoopbackAddress }.distinct()
-        val selected = if (usable.isNotEmpty()) usable else listOf(
-            InetAddress.getByName("1.1.1.1"),
-            InetAddress.getByName("1.0.0.1")
-        )
-        selected.forEach { builder.addDnsServer(it) }
     }
 
     private fun stopPipeline(): String {
@@ -328,6 +326,7 @@ class ZapretVpnService : VpnService() {
     override fun onBind(intent: Intent?): IBinder? = super.onBind(intent)
 
     companion object {
+        private const val MAP_DNS_ADDRESS = "198.18.0.2"
         const val ACTION_START = "com.greeeatt.zapretandroid.START_VPN"
         const val ACTION_STOP = "com.greeeatt.zapretandroid.STOP_VPN"
         const val ACTION_STATE_CHANGED = "com.greeeatt.zapretandroid.STATE_CHANGED"
