@@ -334,6 +334,7 @@ object StrategyCompiler {
         val match = Regex("winws2\\.exe", RegexOption.IGNORE_CASE).find(source)
             ?: error("В исходном BAT не найден вызов winws2.exe")
         return source.substring(match.range.last + 1)
+            .removePrefix("\\"")
             .replace("^", " ")
             .replace("\\r", " ")
             .replace("\\n", " ")
