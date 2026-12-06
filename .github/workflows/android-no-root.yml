@@ -115,11 +115,11 @@ jobs:
           NDK="$SDK_ROOT/ndk/27.2.12479018"
           cd hev
           "$NDK/ndk-build" NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=Android.mk NDK_APPLICATION_MK=Application.mk APP_ABI="$ABI" -j"$(nproc)"
-          HEV_LIB="hev/libs/$ABI/libhev-socks5-tunnel.so"
+          HEV_LIB="libs/$ABI/libhev-socks5-tunnel.so"
           test -s "$HEV_LIB"
           file "$HEV_LIB"
           readelf -h "$HEV_LIB"
-          cp "$HEV_LIB" "native-artifact/$ABI/libhev-socks5-tunnel.so"
+          cp "$HEV_LIB" "$GITHUB_WORKSPACE/native-artifact/$ABI/libhev-socks5-tunnel.so"
 
       - name: Verify native payloads
         run: |
