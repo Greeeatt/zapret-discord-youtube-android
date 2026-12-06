@@ -246,7 +246,7 @@ jobs:
                            if "ЗАПУСТИТЬ ZAPRET" in node.attrib.get("text", "")), None)
             if target is None:
                 raise SystemExit("Start button not found in Android accessibility tree")
-            match = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",
+            match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
                                  target.attrib.get("bounds", ""))
             if not match:
                 raise SystemExit("Start button has no tappable bounds")
@@ -271,7 +271,7 @@ jobs:
                 text = node.attrib.get("text", "").strip().lower()
                 resource = node.attrib.get("resource-id", "")
                 if resource.endswith("button1") or text in {"ok", "allow", "разрешить", "ок"}:
-                    bounds = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",
+                    bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
                                           node.attrib.get("bounds", ""))
                     if bounds:
                         choices.append(tuple(map(int, bounds.groups())))
@@ -327,7 +327,7 @@ jobs:
                            if "ОСТАНОВИТЬ ZAPRET" in node.attrib.get("text", "")), None)
             if target is None:
                 raise SystemExit("Stop button not found after VPN startup")
-            match = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",
+            match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
                                  target.attrib.get("bounds", ""))
             if not match:
                 raise SystemExit("Stop button has no tappable bounds")
