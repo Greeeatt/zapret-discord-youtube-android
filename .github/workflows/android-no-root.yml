@@ -228,11 +228,131 @@ jobs:
             APK="$(find apks -name '*universal*debug.apk' -print -quit)"
             test -n "$APK"
             adb install "$APK"
-            adb shell am start -n com.greeeatt.zapretandroid/.MainActivity
+            PACKAGE="com.greeeatt.zapretandroid"
+            adb shell am start -n "$PACKAGE/.MainActivity"
             sleep 8
-            adb shell dumpsys activity activities | grep -q 'com.greeeatt.zapretandroid/.MainActivity'
+            adb shell dumpsys activity activities | grep -q "$PACKAGE/.MainActivity"
             adb shell input keyevent 20
             adb shell input keyevent 22
+
+            # Find and tap the primary start button through the accessibility tree.
+            adb shell uiautomator dump /sdcard/zapret-home.xml >/dev/null
+            adb exec-out cat /sdcard/zapret-home.xml > home.xml
+            python3 - <<'PY'
+            import re
+            import xml.etree.ElementTree as ET
+            root = ET.parse("home.xml").getroot()
+            target = next((node for node in root.iter("node")
+                           if "ЗАПУСТИТЬ ZAPRET" in node.attrib.get("text", "")), None)
+            if target is None:
+                raise SystemExit("Start button not found in Android accessibility tree")
+            match = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",
+                                 target.attrib.get("bounds", ""))
+            if not match:
+                raise SystemExit("Start button has no tappable bounds")
+            x1, y1, x2, y2 = map(int, match.groups())
+            print(f"Tapping start button at {(x1+x2)//2},{(y1+y2)//2}")
+            with open("start-coordinates.txt", "w") as out:
+                out.write(f"{(x1+x2)//2} {(y1+y2)//2}")
+            PY
+            read X Y < start-coordinates.txt
+            adb shell input tap "$X" "$Y"
+
+            # Accept the standard Android VpnService consent prompt.
+            sleep 2
+            adb shell uiautomator dump /sdcard/zapret-vpn-consent.xml >/dev/null
+            adb exec-out cat /sdcard/zapret-vpn-consent.xml > vpn-consent.xml
+            python3 - <<'PY'
+            import re
+            import xml.etree.ElementTree as ET
+            root = ET.parse("vpn-consent.xml").getroot()
+            choices = []
+            for node in root.iter("node"):
+                text = node.attrib.get("text", "").strip().lower()
+                resource = node.attrib.get("resource-id", "")
+                if resource.endswith("button1") or text in {"ok", "allow", "разрешить", "ок"}:
+                    bounds = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",
+                                          node.attrib.get("bounds", ""))
+                    if bounds:
+                        choices.append(tuple(map(int, bounds.groups())))
+            if choices:
+                x1, y1, x2, y2 = choices[-1]
+                with open("vpn-consent-coordinates.txt", "w") as out:
+                    out.write(f"{(x1+x2)//2} {(y1+y2)//2}")
+                print("VPN consent confirmation button found")
+            else:
+                print("No consent dialog button found; VPN permission may already be granted")
+            PY
+            if [ -f vpn-consent-coordinates.txt ]; then
+              read X Y < vpn-consent-coordinates.txt
+              adb shell input tap "$X" "$Y"
+            fi
+
+            # Wait for native TUN startup to be reflected in persisted app state.
+            SUCCESS=0
+            for attempt in $(seq 1 45); do
+              adb shell run-as "$PACKAGE" cat "shared_prefs/zapret_no_root_runtime.xml" > runtime.xml 2>/dev/null || true
+              if grep -q 'name="status" value="RUNNING"' runtime.xml; then
+                SUCCESS=1
+                break
+              fi
+              if grep -q 'name="status" value="ERROR"' runtime.xml; then
+                echo "VPN service failed to start:"
+                cat runtime.xml
+                adb shell run-as "$PACKAGE" cat files/zapret/logs/tpws.log || true
+                adb shell run-as "$PACKAGE" cat files/zapret/logs/hev.log || true
+                exit 1
+              fi
+              sleep 1
+            done
+            if [ "$SUCCESS" -ne 1 ]; then
+              echo "VPN service did not reach RUNNING state"
+              cat runtime.xml || true
+              adb shell run-as "$PACKAGE" cat files/zapret/logs/tpws.log || true
+              adb shell run-as "$PACKAGE" cat files/zapret/logs/hev.log || true
+              exit 1
+            fi
+            echo "VPN/TUN service reached RUNNING on Android Emulator"
+
+            # Exercise the stop action and verify the service tears down cleanly.
+            adb shell am start -n "$PACKAGE/.MainActivity"
+            sleep 2
+            adb shell uiautomator dump /sdcard/zapret-running.xml >/dev/null
+            adb exec-out cat /sdcard/zapret-running.xml > running.xml
+            python3 - <<'PY'
+            import re
+            import xml.etree.ElementTree as ET
+            root = ET.parse("running.xml").getroot()
+            target = next((node for node in root.iter("node")
+                           if "ОСТАНОВИТЬ ZAPRET" in node.attrib.get("text", "")), None)
+            if target is None:
+                raise SystemExit("Stop button not found after VPN startup")
+            match = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",
+                                 target.attrib.get("bounds", ""))
+            if not match:
+                raise SystemExit("Stop button has no tappable bounds")
+            x1, y1, x2, y2 = map(int, match.groups())
+            with open("stop-coordinates.txt", "w") as out:
+                out.write(f"{(x1+x2)//2} {(y1+y2)//2}")
+            PY
+            read X Y < stop-coordinates.txt
+            adb shell input tap "$X" "$Y"
+            STOPPED=0
+            for attempt in $(seq 1 20); do
+              adb shell run-as "$PACKAGE" cat "shared_prefs/zapret_no_root_runtime.xml" > runtime.xml 2>/dev/null || true
+              if grep -q 'name="status" value="STOPPED"' runtime.xml; then
+                STOPPED=1
+                break
+              fi
+              sleep 1
+            done
+            if [ "$STOPPED" -ne 1 ]; then
+              echo "VPN service did not reach STOPPED state"
+              cat runtime.xml || true
+              adb shell run-as "$PACKAGE" cat files/zapret/logs/hev.log || true
+              exit 1
+            fi
+
             adb logcat -d -t 2000 AndroidRuntime:E '*:S' > logcat.txt
             if grep -q 'FATAL EXCEPTION' logcat.txt; then cat logcat.txt; exit 1; fi
 
