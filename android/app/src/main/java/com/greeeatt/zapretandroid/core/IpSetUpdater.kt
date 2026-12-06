@@ -22,7 +22,7 @@ object IpSetUpdater {
             setRequestProperty("User-Agent", "ZapretAndroid-NoRoot/0.2")
         }
 
-        try {
+        return try {
             require(connection.responseCode == HttpURLConnection.HTTP_OK) {
                 "Сервер IPSet вернул HTTP ${connection.responseCode}"
             }

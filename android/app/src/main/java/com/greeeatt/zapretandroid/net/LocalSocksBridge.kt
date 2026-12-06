@@ -308,6 +308,8 @@ class LocalSocksBridge(
         output.write(byteArrayOf(5, code.toByte(), 0, 1, 0, 0, 0, 0, 0, 0))
     }
 
+    private data class ParsedUdp(val target: InetSocketAddress, val payload: ByteArray)
+
     private inner class UdpAssociation(
         private val protectUdpSocket: (DatagramSocket) -> Boolean,
         private val isRunning: () -> Boolean
@@ -375,8 +377,6 @@ class LocalSocksBridge(
                 }
             }
         }
-
-        private data class ParsedUdp(val target: InetSocketAddress, val payload: ByteArray)
 
         private fun parseUdpRequest(data: ByteArray, offset: Int, length: Int): ParsedUdp? {
             if (length < 10) return null
