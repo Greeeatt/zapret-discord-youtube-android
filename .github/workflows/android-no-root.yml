@@ -113,7 +113,8 @@ jobs:
           SDK_ROOT="$ANDROID_SDK_ROOT"
           if [ -z "$SDK_ROOT" ]; then SDK_ROOT="$ANDROID_HOME"; fi
           NDK="$SDK_ROOT/ndk/27.2.12479018"
-          "$NDK/ndk-build" -C hev APP_ABI="$ABI" -j"$(nproc)"
+          cd hev
+          "$NDK/ndk-build" NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=Android.mk NDK_APPLICATION_MK=Application.mk APP_ABI="$ABI" -j"$(nproc)"
           HEV_LIB="hev/libs/$ABI/libhev-socks5-tunnel.so"
           test -s "$HEV_LIB"
           file "$HEV_LIB"
