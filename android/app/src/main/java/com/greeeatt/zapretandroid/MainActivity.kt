@@ -315,7 +315,8 @@ private fun HomeScreen(
             Text(
                 "Перехват: Android VpnService / TUN\n" +
                     "TCP: Hev TUN stack → локальный SOCKS5 → tpws\n" +
-                    "UDP/QUIC/DNS: локальный UDP relay → прямое соединение\n" +
+                    "DNS: локальный Hev MapDNS сохраняет доменные имена для hostlist\n" +
+                    "UDP/QUIC: прямой relay без raw fake\n" +
                     "Внешний VPN-сервер: не используется\nRoot: не требуется",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = if (isTv) 16.sp else 12.sp
