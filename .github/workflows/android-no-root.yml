@@ -215,6 +215,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install and launch app
         uses: reactivecircus/android-emulator-runner@v2
