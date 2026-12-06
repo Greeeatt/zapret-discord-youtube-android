@@ -162,8 +162,21 @@ class ZapretVpnService : VpnService() {
         )
 
         val started = TProxyService.TProxyStartService(config.absolutePath, descriptor.fd)
-        check(started && TProxyService.TProxyIsRunning()) {
-            "Не удалось запустить TUN-to-SOCKS native engine. Проверьте журнал hev.log."
+        check(started) {
+            "Не удалось создать поток TUN-to-SOCKS native engine."
+        }
+        // JNI marks the worker running before the native thread parses its
+        // configuration and initializes lwIP. Give it time to fail fast,
+        // then verify that the native event loop is still alive.
+        Thread.sleep(500)
+        check(TProxyService.TProxyIsRunning()) {
+            val detail = File(root, "logs/hev.log")
+                .takeIf { it.exists() }
+                ?.readLines()
+                ?.takeLast(40)
+                ?.joinToString("\\n")
+                .orEmpty()
+            "TUN-to-SOCKS native engine завершился при инициализации. $detail"
         }
 
         LogStore.append(
