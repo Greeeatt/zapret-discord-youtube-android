@@ -1,0 +1,256 @@
+name: Android no-root build
+
+on:
+  push:
+    branches:
+      - android-port/no-root-vpn-tun
+    tags:
+      - android-noroot-v*
+    paths:
+      - android/**
+      - .github/workflows/android-no-root.yml
+      - general*.bat
+      - lua/**
+      - bin/*.bin
+      - lists/**
+      - utils/**
+  pull_request:
+    paths:
+      - android/**
+      - .github/workflows/android-no-root.yml
+      - general*.bat
+      - lua/**
+      - bin/*.bin
+      - lists/**
+      - utils/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-no-root-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: tpws + Hev · ${{ matrix.abi }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            target: aarch64-linux-android
+          - abi: armeabi-v7a
+            target: armv7a-linux-androideabi
+          - abi: x86_64
+            target: x86_64-linux-android
+          - abi: x86
+            target: i686-linux-android
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned Zapret upstream
+        uses: actions/checkout@v4
+        with:
+          repository: bol-van/zapret
+          ref: 5fa754d03113d290e6ce30dc9d0d08aa9d481612
+          path: zapret-upstream
+          fetch-depth: 1
+
+      - name: Checkout Hev TUN-to-SOCKS with submodules
+        uses: actions/checkout@v4
+        with:
+          repository: heiher/hev-socks5-tunnel
+          ref: 0bdd8569092169ee86d34f0cd341e1180327c3ca
+          path: hev
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK and host tools
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential zlib1g-dev file binutils
+
+      - name: Build TPWS for Android
+        env:
+          ABI: ${{ matrix.abi }}
+          TARGET: ${{ matrix.target }}
+          ANDROID_API: "29"
+        run: |
+          set -euo pipefail
+          SDK_ROOT="$ANDROID_SDK_ROOT"
+          if [ -z "$SDK_ROOT" ]; then SDK_ROOT="$ANDROID_HOME"; fi
+          NDK="$SDK_ROOT/ndk/27.2.12479018"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
+          export CC="$TOOLCHAIN/bin/clang --target=$TARGET$ANDROID_API"
+          export OPTIMIZE="-Oz"
+          export CFLAGS="-Oz -ffunction-sections -fdata-sections"
+          export LDFLAGS="-Wl,--gc-sections -Wl,-z,max-page-size=16384"
+
+          make -C zapret-upstream/tpws clean
+          make -C zapret-upstream/tpws android
+          test -s zapret-upstream/tpws/tpws
+          file zapret-upstream/tpws/tpws
+          readelf -h zapret-upstream/tpws/tpws
+          mkdir -p "native-artifact/$ABI"
+          cp zapret-upstream/tpws/tpws "native-artifact/$ABI/libtpws.so"
+          chmod 755 "native-artifact/$ABI/libtpws.so"
+
+      - name: Build Hev TUN-to-SOCKS for Android
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          SDK_ROOT="$ANDROID_SDK_ROOT"
+          if [ -z "$SDK_ROOT" ]; then SDK_ROOT="$ANDROID_HOME"; fi
+          NDK="$SDK_ROOT/ndk/27.2.12479018"
+          "$NDK/ndk-build" -C hev APP_ABI="$ABI" -j"$(nproc)"
+          HEV_LIB="hev/libs/$ABI/libhev-socks5-tunnel.so"
+          test -s "$HEV_LIB"
+          file "$HEV_LIB"
+          readelf -h "$HEV_LIB"
+          cp "$HEV_LIB" "native-artifact/$ABI/libhev-socks5-tunnel.so"
+
+      - name: Verify native payloads
+        run: |
+          set -e
+          test -s "native-artifact/${{ matrix.abi }}/libtpws.so"
+          test -s "native-artifact/${{ matrix.abi }}/libhev-socks5-tunnel.so"
+
+      - name: Upload native ABI payloads
+        uses: actions/upload-artifact@v4
+        with:
+          name: no-root-native-${{ matrix.abi }}
+          path: native-artifact/
+          if-no-files-found: error
+          retention-days: 14
+
+  apk:
+    name: Android APKs and unit tests
+    needs: native
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Download native ABI payloads
+        uses: actions/download-artifact@v4
+        with:
+          pattern: no-root-native-*
+          path: android/app/src/main/jniLibs
+          merge-multiple: true
+
+      - name: Verify all native ABI payloads
+        run: |
+          set -euo pipefail
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            test -s "android/app/src/main/jniLibs/$abi/libtpws.so"
+            test -s "android/app/src/main/jniLibs/$abi/libhev-socks5-tunnel.so"
+            file "android/app/src/main/jniLibs/$abi/libtpws.so"
+            file "android/app/src/main/jniLibs/$abi/libhev-socks5-tunnel.so"
+          done
+
+      - name: Verify original strategy files (read-only)
+        run: python3 android/scripts/verify-original-strategies.py
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Run tests and build APKs
+        working-directory: android
+        run: |
+          set -euo pipefail
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+          APK_DIR="app/build/outputs/apk/debug"
+          find "$APK_DIR" -type f -name '*.apk' -print
+          UNIVERSAL="$(find "$APK_DIR" -type f -name '*universal*debug.apk' -print -quit)"
+          test -n "$UNIVERSAL"
+          unzip -t "$UNIVERSAL" >/dev/null
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            unzip -l "$UNIVERSAL" | grep -q "lib/$abi/libtpws.so"
+            unzip -l "$UNIVERSAL" | grep -q "lib/$abi/libhev-socks5-tunnel.so"
+          done
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: zapret-android-no-root-apks
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  emulator-smoke:
+    name: Emulator install and UI smoke
+    needs: apk
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: zapret-android-no-root-apks
+          path: apks
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install and launch app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            APK="$(find apks -name '*universal*debug.apk' -print -quit)"
+            test -n "$APK"
+            adb install "$APK"
+            adb shell am start -n com.greeeatt.zapretandroid/.MainActivity
+            sleep 8
+            adb shell dumpsys activity activities | grep -q 'com.greeeatt.zapretandroid/.MainActivity'
+            adb shell input keyevent 20
+            adb shell input keyevent 22
+            adb logcat -d -t 2000 AndroidRuntime:E '*:S' > logcat.txt
+            if grep -q 'FATAL EXCEPTION' logcat.txt; then cat logcat.txt; exit 1; fi
+
+  release:
+    name: Publish Android no-root release
+    needs: [apk, emulator-smoke]
+    if: startsWith(github.ref, 'refs/tags/android-noroot-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: zapret-android-no-root-apks
+          path: release-files
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Zapret Android no-root ${{ github.ref_name }}
+          prerelease: true
+          files: release-files/*.apk
