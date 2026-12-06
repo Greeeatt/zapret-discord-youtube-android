@@ -331,7 +331,7 @@ object StrategyCompiler {
         action.split(":").drop(1).firstOrNull { it.startsWith("$key=") }?.substringAfter("=")
 
     private fun commandTail(source: String): String {
-        val match = Regex("winws2\\\\.exe", RegexOption.IGNORE_CASE).find(source)
+        val match = Regex("winws2\\.exe", RegexOption.IGNORE_CASE).find(source)
             ?: error("В исходном BAT не найден вызов winws2.exe")
         return source.substring(match.range.last + 1)
             .replace("^", " ")
@@ -363,5 +363,5 @@ object StrategyCompiler {
         option.replace("%LISTS%", File(root, "lists").absolutePath + "/")
             .replace("%LUA%", File(root, "lua").absolutePath + "/")
             .replace("%BIN%", File(root, "bin").absolutePath + "/")
-            .replace("\\\\", "/")
+            .replace("\\", "/")
 }
